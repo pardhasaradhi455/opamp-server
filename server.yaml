@@ -1,0 +1,5 @@
+server:
+  endpoint: "wss://localhost:4320/v1/opamp"
+  ca_cert: "ca.cert.pem"
+  server_cert: "server.cert.pem"
+  server_key: "server.key.pem"
