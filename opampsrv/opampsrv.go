@@ -5,16 +5,17 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
 	"github.com/oklog/ulid/v2"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
-	"github.com/pardhasaradhi455/opamp-server/certs"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
 	"github.com/open-telemetry/opamp-go/server/types"
+	"github.com/pardhasaradhi455/opamp-server/certs"
 	"github.com/pardhasaradhi455/opamp-server/data"
 )
 
@@ -50,7 +51,46 @@ func NewServer(agents *data.Agents, emitMetrics bool) *Server {
 	return srv
 }
 
-func (srv *Server) Start(noTLS bool) {
+func (srv *Server) Start() {
+	const configPath = "server.yaml"
+
+	config, err := loadServerConfig(configPath)
+	if err != nil {
+		srv.logger.Errorf(context.Background(), "Cannot load server configuration: %v", err)
+		os.Exit(1)
+	}
+
+	endpoint, err := url.Parse(config.Server.Endpoint)
+	if err != nil {
+		srv.logger.Errorf(context.Background(), "Invalid server.endpoint %q: %v", config.Server.Endpoint, err)
+		os.Exit(1)
+	}
+	if endpoint.Scheme != "wss" && endpoint.Scheme != "https" {
+		srv.logger.Errorf(context.Background(), "server.endpoint must use wss:// or https://")
+		os.Exit(1)
+	}
+
+	port := endpoint.Port()
+	if port == "" {
+		srv.logger.Errorf(context.Background(), "server.endpoint must include a port")
+		os.Exit(1)
+	}
+	listenEndpoint := "0.0.0.0:" + port
+	listenPath := endpoint.EscapedPath()
+	if listenPath == "" {
+		listenPath = "/v1/opamp"
+	}
+
+	tlsConfig, err := certs.CreateServerTLSConfigFromFiles(
+		resolveConfigPath(configPath, config.Server.CACert),
+		resolveConfigPath(configPath, config.Server.ServerCert),
+		resolveConfigPath(configPath, config.Server.ServerKey),
+	)
+	if err != nil {
+		srv.logger.Errorf(context.Background(), "Cannot configure mTLS: %v", err)
+		os.Exit(1)
+	}
+
 	settings := server.StartSettings{
 		Settings: server.Settings{
 			Callbacks: types.Callbacks{
@@ -72,19 +112,10 @@ func (srv *Server) Start(noTLS bool) {
 				},
 			},
 		},
-		ListenEndpoint: "0.0.0.0:4320",
+		ListenEndpoint: listenEndpoint,
+		ListenPath:     listenPath,
+		TLSConfig:      tlsConfig,
 		HTTPMiddleware: otelhttp.NewMiddleware("/v1/opamp"),
-	}
-	if !noTLS {
-		tlsConfig, err := certs.CreateServerTLSConfig(
-			certs.CaCert,
-			certs.ServerCert,
-			certs.ServerKey,
-		)
-		if err != nil {
-			srv.logger.Debugf(context.Background(), "Could not load TLS config, working without TLS: %v", err.Error())
-		}
-		settings.TLSConfig = tlsConfig
 	}
 
 	if err := srv.opampSrv.Start(settings); err != nil {
@@ -92,11 +123,7 @@ func (srv *Server) Start(noTLS bool) {
 		os.Exit(1)
 	}
 
-	tls := "TLS enabled (use wss:// or https://)"
-	if noTLS {
-		tls = "TLS disabled (use ws:// or http://)"
-	}
-	srv.logger.Debugf(context.Background(), "OpAMP server started, listening at 0.0.0.0:4320/v1/opamp - %s", tls)
+	srv.logger.Debugf(context.Background(), "OpAMP server started with mTLS, listening at %s%s", listenEndpoint, listenPath)
 }
 
 func (srv *Server) Stop() {

@@ -16,16 +16,12 @@ var logger = log.New(log.Default().Writer(), "[MAIN] ", log.Default().Flags()|lo
 func main() {
 	var emitMetrics bool
 	flag.BoolVar(&emitMetrics, "emit-metrics", false, "Emit metrics to stdout.")
-
-	var noTLS bool
-	flag.BoolVar(&noTLS, "no-tls", false, "Serve the OpAMP endpoint without TLS, accepting plaintext (ws://) connections. Useful when testing OpAMP clients that do not support TLS yet.")
-
 	flag.Parse()
 
 	logger.Println("OpAMP Server starting...")
 
 	opampSrv := opampsrv.NewServer(&data.AllAgents, emitMetrics)
-	opampSrv.Start(noTLS)
+	opampSrv.Start()
 
 	logger.Println("OpAMP Server running...")
 

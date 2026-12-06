@@ -5,6 +5,8 @@ import (
 	"io"
 	"log"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,6 +33,23 @@ func newTestServer() *Server {
 		agents: &data.AllAgents,
 		logger: &Logger{log.New(io.Discard, "", 0)},
 	}
+}
+
+func TestLoadServerConfig(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "server.yaml")
+	err := os.WriteFile(configPath, []byte(`server:
+  endpoint: "wss://localhost:4320/v1/opamp"
+  ca_cert: "ca.cert.pem"
+  server_cert: "server.cert.pem"
+  server_key: "server.key.pem"
+`), 0o600)
+	require.NoError(t, err)
+
+	config, err := loadServerConfig(configPath)
+	require.NoError(t, err)
+	assert.Equal(t, "wss://localhost:4320/v1/opamp", config.Server.Endpoint)
+	assert.Equal(t, filepath.Join(dir, "ca.cert.pem"), resolveConfigPath(configPath, config.Server.CACert))
 }
 
 // The Server must report its capabilities in the first ServerToAgent message
